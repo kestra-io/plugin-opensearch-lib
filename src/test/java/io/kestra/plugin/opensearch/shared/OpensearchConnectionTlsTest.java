@@ -1,6 +1,9 @@
 package io.kestra.plugin.opensearch.shared;
 
+import java.net.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
@@ -10,6 +13,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.junit.annotations.KestraTest;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.runners.RunContextFactory;
@@ -18,6 +22,13 @@ import jakarta.inject.Inject;
 import org.opensearch.client.opensearch.OpenSearchClient;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -109,6 +120,78 @@ class OpensearchConnectionTlsTest {
                 cause instanceof javax.net.ssl.SSLHandshakeException
                     || cause.getMessage() != null && cause.getMessage().toLowerCase().contains("certificat")
             );
+        }
+    }
+
+    private static String basic(String user, String password) {
+        return "Basic " + Base64.getEncoder().encodeToString((user + ":" + password).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static ProxyConfiguration httpProxy(int port, String username, String password) {
+        var builder = ProxyConfiguration.builder()
+            .type(Property.ofValue(Proxy.Type.HTTP))
+            .address(Property.ofValue("127.0.0.1"))
+            .port(Property.ofValue(port));
+        if (username != null) {
+            builder.username(Property.ofValue(username)).password(Property.ofValue(password));
+        }
+        return builder.build();
+    }
+
+    @Test
+    void shouldConnectThroughAuthenticatedProxy() throws Exception {
+        try (var proxy = new ConnectProxy(basic("proxy-user", "proxy-pass"))) {
+            var connection = connectionBuilder(httpsHost)
+                .trustAllSsl(Property.ofValue(true))
+                .proxy(httpProxy(proxy.port(), "proxy-user", "proxy-pass"))
+                .build();
+
+            try (var transport = connection.client(runContextFactory.of())) {
+                var info = new OpenSearchClient(transport).info();
+
+                assertThat(info.clusterName(), notNullValue());
+            }
+            assertThat(proxy.challengeCount(), is(1));
+            assertThat(proxy.connectCount(), is(1));
+            assertThat(proxy.proxyAuthorizations(), hasItem(basic("proxy-user", "proxy-pass")));
+        }
+    }
+
+    @Test
+    void shouldNotLeakClusterCredentialsToProxy() throws Exception {
+        try (var proxy = new ConnectProxy(basic("proxy-user", "proxy-pass"))) {
+            var connection = connectionBuilder(httpsHost)
+                .trustAllSsl(Property.ofValue(true))
+                .proxy(httpProxy(proxy.port(), null, null))
+                .build();
+
+            try (var transport = connection.client(runContextFactory.of())) {
+                var client = new OpenSearchClient(transport);
+                var exception = assertThrows(Exception.class, client::info);
+
+                assertThat(String.valueOf(exception) + exception.getCause(), containsString("407"));
+            }
+            assertThat(proxy.connectCount(), is(0));
+            assertThat(proxy.proxyAuthorizations(), everyItem(not(basic("admin", ADMIN_PASSWORD))));
+        }
+    }
+
+    @Test
+    void shouldFailWhenProxyPasswordIsWrong() throws Exception {
+        try (var proxy = new ConnectProxy(basic("proxy-user", "proxy-pass"))) {
+            var connection = connectionBuilder(httpsHost)
+                .trustAllSsl(Property.ofValue(true))
+                .proxy(httpProxy(proxy.port(), "proxy-user", "wrong"))
+                .build();
+
+            try (var transport = connection.client(runContextFactory.of())) {
+                var client = new OpenSearchClient(transport);
+
+                assertThrows(Exception.class, client::info);
+            }
+            assertThat(proxy.connectCount(), is(0));
+            assertThat(proxy.proxyAuthorizations(), not(empty()));
+            assertThat(proxy.challengeCount(), lessThanOrEqualTo(2));
         }
     }
 
