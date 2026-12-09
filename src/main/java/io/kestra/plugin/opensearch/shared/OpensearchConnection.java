@@ -159,6 +159,11 @@ public class OpensearchConnection {
     }
 
     private record RenderedProxy(Proxy.Type type, String host, int port, String username, String password) {
+        // the generated toString() would print the rendered credentials
+        @Override
+        public String toString() {
+            return "RenderedProxy[type=" + type + ", host=" + host + ", port=" + port + "]";
+        }
     }
 
     public RestClientTransport client(RunContext runContext) throws IllegalVariableEvaluationException {
@@ -323,6 +328,10 @@ public class OpensearchConnection {
         var rAddress = runContext.render(this.proxy.getAddress()).as(String.class).orElse(null);
         if (rAddress == null || rAddress.isBlank()) {
             return null;
+        }
+        // not echoed back: a URL-style value may carry user:password@
+        if (rAddress.contains("/") || rAddress.contains("@")) {
+            throw new IllegalArgumentException("Invalid proxy address (connection.proxy.address): expected a host name or IP without scheme, credentials or path; set the port in connection.proxy.port and the credentials in connection.proxy.username/password.");
         }
 
         var rType = runContext.render(this.proxy.getType()).as(Proxy.Type.class).orElse(Proxy.Type.DIRECT);

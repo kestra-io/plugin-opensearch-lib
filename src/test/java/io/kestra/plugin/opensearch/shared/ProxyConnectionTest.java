@@ -29,7 +29,9 @@ import org.opensearch.client.opensearch.core.IndexRequest;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -109,14 +111,19 @@ class ProxyConnectionTest {
         }
     }
 
-    private OpensearchConnection.OpensearchConnectionBuilder<?, ?> connection(ProxyConfiguration proxy) {
+    private OpensearchConnection connection(ProxyConfiguration proxy) {
+        return connection(proxy, host);
+    }
+
+    private OpensearchConnection connection(ProxyConfiguration proxy, String clusterHost) {
         return OpensearchConnection.builder()
-            .hosts(Property.ofValue(List.of(host)))
+            .hosts(Property.ofValue(List.of(clusterHost)))
             .basicAuth(OpensearchConnection.BasicAuth.builder()
                 .username(Property.ofValue("cluster"))
                 .password(Property.ofValue("cluster-pass"))
                 .build())
-            .proxy(proxy);
+            .proxy(proxy)
+            .build();
     }
 
     private String index(OpensearchConnection connection) throws Exception {
@@ -137,7 +144,7 @@ class ProxyConnectionTest {
             .build();
 
         // target host and proxy are the same server, so the request line is what tells them apart
-        assertThat(index(connection(proxy).hosts(Property.ofValue(List.of("http://cluster.invalid:9200"))).build()), is("doc-1"));
+        assertThat(index(connection(proxy, "http://cluster.invalid:9200")), is("doc-1"));
 
         assertThat(proxyAuthorizations, hasItem(PROXY_AUTH));
         assertThat(authorizations, hasItem(CLUSTER_AUTH));
@@ -146,25 +153,36 @@ class ProxyConnectionTest {
 
     @Test
     void shouldGoDirectWithoutProxy() throws Exception {
-        assertThat(index(connection(null).build()), is("doc-1"));
+        assertThat(index(connection(null)), is("doc-1"));
 
-        assertThat(hits.get() > 0, is(true));
-        assertThat(proxyAuthorizations.isEmpty(), is(true));
+        assertThat(hits.get(), greaterThan(0));
+        assertThat(proxyAuthorizations, empty());
     }
 
     @Test
     void shouldRejectAddressWithoutPort() {
         var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).build();
 
-        var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
+        var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).client(runContextFactory.of()));
         assertThat(e.getMessage(), is("A proxy port is required when a proxy address is set (connection.proxy.port)."));
+    }
+
+    @Test
+    void shouldRejectAddressWithSchemeOrCredentials() {
+        for (var address : new String[]{"http://127.0.0.1:3128", "127.0.0.1/proxy", "user:secret@127.0.0.1"}) {
+            var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue(address)).port(Property.ofValue(3128)).build();
+
+            var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).client(runContextFactory.of()));
+            assertThat(e.getMessage(), containsString("connection.proxy.address"));
+            assertThat(e.getMessage(), not(containsString("secret")));
+        }
     }
 
     @Test
     void shouldRejectAddressWithDirectType() {
         var proxy = ProxyConfiguration.builder().address(Property.ofValue("127.0.0.1")).port(Property.ofValue(3128)).build();
 
-        var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
+        var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).client(runContextFactory.of()));
         assertThat(e.getMessage(), containsString("`HTTP` or `SOCKS`"));
     }
 
@@ -173,7 +191,7 @@ class ProxyConnectionTest {
         for (var port : new int[]{0, 65536}) {
             var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).port(Property.ofValue(port)).build();
 
-            var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
+            var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).client(runContextFactory.of()));
             assertThat(e.getMessage(), containsString("between 1 and 65535"));
         }
     }
@@ -182,7 +200,7 @@ class ProxyConnectionTest {
     void shouldIgnoreProxyWithoutAddress() throws Exception {
         var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).build();
 
-        assertThat(index(connection(proxy).build()), is("doc-1"));
+        assertThat(index(connection(proxy)), is("doc-1"));
     }
 
     @Test
@@ -197,7 +215,7 @@ class ProxyConnectionTest {
             .port(Property.ofValue(closedPort))
             .build();
 
-        assertThat(index(connection(null).build()), is("doc-1"));
-        assertThrows(Exception.class, () -> index(connection(proxy).build()));
+        assertThat(index(connection(null)), is("doc-1"));
+        assertThrows(Exception.class, () -> index(connection(proxy)));
     }
 }
