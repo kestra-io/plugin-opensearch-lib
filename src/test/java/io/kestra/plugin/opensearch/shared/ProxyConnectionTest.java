@@ -81,8 +81,7 @@ class ProxyConnectionTest {
             authorizations.add(authorization);
         }
 
-        // Proxy-Authenticate on a request that has no Proxy-Authorization marks "proxy mode" only
-        // when the test asked for it; direct requests never carry that header.
+        // Proxy mode is decided from the absolute URI in the request line, which only proxied requests carry.
         if (exchange.getRequestURI().isAbsolute() && !PROXY_AUTH.equals(proxyAuthorization)) {
             reply(exchange, 407, "Proxy-Authenticate", "Basic realm=\"test\"", "proxy auth required");
             return;
@@ -120,10 +119,6 @@ class ProxyConnectionTest {
             .proxy(proxy);
     }
 
-    private static ProxyConfiguration.ProxyConfigurationBuilder proxyBuilder() {
-        return ProxyConfiguration.builder();
-    }
-
     private String index(OpensearchConnection connection) throws Exception {
         try (var transport = connection.client(runContextFactory.of())) {
             return new OpenSearchClient(transport).index(IndexRequest.of(b -> b
@@ -133,7 +128,7 @@ class ProxyConnectionTest {
 
     @Test
     void shouldGoThroughHttpProxyWithCredentials() throws Exception {
-        var proxy = proxyBuilder()
+        var proxy = ProxyConfiguration.builder()
             .type(Property.ofValue(Proxy.Type.HTTP))
             .address(Property.ofValue("127.0.0.1"))
             .port(Property.ofValue(server.getAddress().getPort()))
@@ -159,7 +154,7 @@ class ProxyConnectionTest {
 
     @Test
     void shouldRejectAddressWithoutPort() {
-        var proxy = proxyBuilder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).build();
+        var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).build();
 
         var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
         assertThat(e.getMessage(), is("A proxy port is required when a proxy address is set (connection.proxy.port)."));
@@ -167,7 +162,7 @@ class ProxyConnectionTest {
 
     @Test
     void shouldRejectAddressWithDirectType() {
-        var proxy = proxyBuilder().address(Property.ofValue("127.0.0.1")).port(Property.ofValue(3128)).build();
+        var proxy = ProxyConfiguration.builder().address(Property.ofValue("127.0.0.1")).port(Property.ofValue(3128)).build();
 
         var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
         assertThat(e.getMessage(), containsString("`HTTP` or `SOCKS`"));
@@ -176,7 +171,7 @@ class ProxyConnectionTest {
     @Test
     void shouldRejectPortOutOfRange() {
         for (var port : new int[]{0, 65536}) {
-            var proxy = proxyBuilder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).port(Property.ofValue(port)).build();
+            var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).address(Property.ofValue("127.0.0.1")).port(Property.ofValue(port)).build();
 
             var e = assertThrows(IllegalArgumentException.class, () -> connection(proxy).build().client(runContextFactory.of()));
             assertThat(e.getMessage(), containsString("between 1 and 65535"));
@@ -185,7 +180,7 @@ class ProxyConnectionTest {
 
     @Test
     void shouldIgnoreProxyWithoutAddress() throws Exception {
-        var proxy = proxyBuilder().type(Property.ofValue(Proxy.Type.HTTP)).build();
+        var proxy = ProxyConfiguration.builder().type(Property.ofValue(Proxy.Type.HTTP)).build();
 
         assertThat(index(connection(proxy).build()), is("doc-1"));
     }
@@ -196,7 +191,7 @@ class ProxyConnectionTest {
         try (var socket = new ServerSocket(0)) {
             closedPort = socket.getLocalPort();
         }
-        var proxy = proxyBuilder()
+        var proxy = ProxyConfiguration.builder()
             .type(Property.ofValue(Proxy.Type.SOCKS))
             .address(Property.ofValue("127.0.0.1"))
             .port(Property.ofValue(closedPort))

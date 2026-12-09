@@ -1,5 +1,6 @@
 package io.kestra.plugin.opensearch.shared;
 
+import java.net.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
@@ -21,10 +22,12 @@ import jakarta.inject.Inject;
 import org.opensearch.client.opensearch.OpenSearchClient;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -126,7 +129,7 @@ class OpensearchConnectionTlsTest {
 
     private static ProxyConfiguration httpProxy(int port, String username, String password) {
         var builder = ProxyConfiguration.builder()
-            .type(Property.ofValue(java.net.Proxy.Type.HTTP))
+            .type(Property.ofValue(Proxy.Type.HTTP))
             .address(Property.ofValue("127.0.0.1"))
             .port(Property.ofValue(port));
         if (username != null) {
@@ -166,7 +169,7 @@ class OpensearchConnectionTlsTest {
                 var client = new OpenSearchClient(transport);
                 var exception = assertThrows(Exception.class, client::info);
 
-                assertThat(String.valueOf(exception) + exception.getCause(), org.hamcrest.Matchers.containsString("407"));
+                assertThat(String.valueOf(exception) + exception.getCause(), containsString("407"));
             }
             assertThat(proxy.connectCount(), is(0));
             assertThat(proxy.proxyAuthorizations(), everyItem(not(basic("admin", ADMIN_PASSWORD))));
@@ -188,7 +191,7 @@ class OpensearchConnectionTlsTest {
             }
             assertThat(proxy.connectCount(), is(0));
             assertThat(proxy.proxyAuthorizations(), not(empty()));
-            assertThat(proxy.challengeCount() < 5, is(true));
+            assertThat(proxy.challengeCount(), lessThanOrEqualTo(2));
         }
     }
 

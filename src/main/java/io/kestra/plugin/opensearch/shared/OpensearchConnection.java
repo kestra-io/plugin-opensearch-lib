@@ -121,7 +121,8 @@ public class OpensearchConnection {
         title = "Proxy configuration",
         description = """
             Routes every request to the cluster hosts through a proxy. `type` must be `HTTP` or `SOCKS` (the default `DIRECT` is rejected when an `address` is set), and `port` is required with `address`. \
-            For `HTTP` proxies, `username` and `password` authenticate against the proxy; the OpenSearch `basicAuth` credentials are only sent to the cluster hosts. \
+            For `HTTP` proxies, `username` and `password` authenticate against the proxy; the OpenSearch `basicAuth` credentials are never used to answer the proxy's authentication. \
+            With `http://` hosts the proxy sees the request in clear, including `Authorization` and `headers`, so prefer `https://` hosts. \
             The proxy is ignored when `address` is empty.
 
             ```yaml
