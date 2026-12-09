@@ -3,7 +3,7 @@
 ## What
 
 - Shared kernel library published as `io.kestra.plugin:plugin-opensearch-lib`, consumed by `plugin-opensearch` (OSS) and `plugin-ee-opensearch` (EE). It is **not** a loadable Kestra plugin — it ships no task, no trigger, no plugin docs or icons, and cannot be registered on a running Kestra instance on its own.
-- Provides classes under `io.kestra.plugin.opensearch.shared`: `OpensearchConnection` (hosts, basic auth, headers, TLS trust, path prefix, strict deprecation mode) and `BulkService` (buffered bulk indexing with `requests.count` / `records` / `requests.duration` metrics).
+- Provides classes under `io.kestra.plugin.opensearch.shared`: `OpensearchConnection` (hosts, basic auth, headers, TLS trust, path prefix, strict deprecation mode, HTTP/SOCKS proxy with optional credentials) and `BulkService` (buffered bulk indexing with `requests.count` / `records` / `requests.duration` metrics).
 
 ## Why
 
